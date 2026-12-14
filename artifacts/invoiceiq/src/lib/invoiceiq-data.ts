@@ -479,12 +479,12 @@ export async function updateBusiness(
 export async function createBusiness(
   supabase: SupabaseClient,
   user: User,
-  form: { name: string; owner: string; currency: string },
+  form: { name: string; owner: string; currency: string; language?: string },
 ) {
   const { error: profileError } = await supabase.from("profiles").upsert({
     id: user.id,
     full_name: form.owner,
-    preferred_language: "en",
+    preferred_language: form.language === "ar" ? "ar" : "en",
   });
   if (profileError) throw profileError;
   const { data, error } = await supabase

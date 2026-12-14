@@ -1,0 +1,1 @@
+- [InvoiceIQ preferences](invoiceiq-preferences.md) — language syncs with the business profile; theme and notification display choices stay browser-local.
