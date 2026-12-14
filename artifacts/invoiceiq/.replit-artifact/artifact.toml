@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "InvoiceIQ"
+description = "An AI-powered financial management workspace for small businesses to manage invoices, customers, payments, expenses, analytics, and cash-flow forecasts."
+version = "1.0.0"
+id = "artifacts/invoiceiq"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25380
+
+[services.development]
+run = "pnpm --filter @workspace/invoiceiq run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/invoiceiq", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/invoiceiq/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25380"
+BASE_PATH = "/"

@@ -1,0 +1,221 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: invoiceiq-ai
+    description: Authenticated InvoiceIQ AI features
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /invoiceiq/ai/extract-invoice:
+    post:
+      operationId: extractInvoice
+      tags: [invoiceiq-ai]
+      summary: Extract invoice details from an uploaded document
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceExtractionInput"
+      responses:
+        "200":
+          description: Extracted invoice fields for user review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtraction"
+        "400":
+          description: Invalid invoice document
+        "401":
+          description: Supabase session is invalid
+        "503":
+          description: AI integration is not configured
+  /invoiceiq/ai/assistant:
+    post:
+      operationId: askInvoiceIqAssistant
+      tags: [invoiceiq-ai]
+      summary: Answer a question using the authenticated business context
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssistantQuestion"
+      responses:
+        "200":
+          description: Assistant response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantAnswer"
+        "401":
+          description: Supabase session is invalid
+        "503":
+          description: AI integration is not configured
+  /invoiceiq/ai/reminder:
+    post:
+      operationId: generatePaymentReminder
+      tags: [invoiceiq-ai]
+      summary: Draft a payment reminder for an authenticated business
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentReminderInput"
+      responses:
+        "200":
+          description: Reminder draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentReminder"
+        "401":
+          description: Supabase session is invalid
+        "503":
+          description: AI integration is not configured
+  /invoiceiq/ai/forecast:
+    post:
+      operationId: explainCashFlowForecast
+      tags: [invoiceiq-ai]
+      summary: Explain a transparent cash-flow forecast
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForecastExplanationInput"
+      responses:
+        "200":
+          description: Forecast explanation and recommendations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ForecastExplanation"
+        "401":
+          description: Supabase session is invalid
+        "503":
+          description: AI integration is not configured
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    SupabaseSessionInput:
+      type: object
+      properties:
+        supabaseUrl:
+          type: string
+          format: uri
+          maxLength: 300
+        supabaseAnonKey:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        accessToken:
+          type: string
+          minLength: 1
+          maxLength: 5000
+      required: [supabaseUrl, supabaseAnonKey, accessToken]
+    InvoiceExtractionInput:
+      allOf:
+        - $ref: "#/components/schemas/SupabaseSessionInput"
+        - type: object
+          properties:
+            fileName:
+              type: string
+              maxLength: 255
+            mimeType:
+              type: string
+              enum: [application/pdf, image/jpeg, image/png]
+            dataUrl:
+              type: string
+              maxLength: 12000000
+          required: [fileName, mimeType, dataUrl]
+    InvoiceExtraction:
+      type: object
+      properties:
+        invoiceNumber: { type: ["string", "null"] }
+        customerName: { type: ["string", "null"] }
+        customerEmail: { type: ["string", "null"] }
+        invoiceDate: { type: ["string", "null"] }
+        dueDate: { type: ["string", "null"] }
+        subtotal: { type: ["number", "null"] }
+        tax: { type: ["number", "null"] }
+        total: { type: ["number", "null"] }
+        currency: { type: ["string", "null"] }
+        description: { type: ["string", "null"] }
+        status: { type: ["string", "null"] }
+        uncertainties:
+          type: array
+          items: { type: string }
+      required: [invoiceNumber, customerName, customerEmail, invoiceDate, dueDate, subtotal, tax, total, currency, description, status, uncertainties]
+    AssistantQuestion:
+      allOf:
+        - $ref: "#/components/schemas/SupabaseSessionInput"
+        - type: object
+          properties:
+            question: { type: string, minLength: 1, maxLength: 2000 }
+            dataContext: { type: string, maxLength: 50000 }
+            locale: { type: string, enum: [en, ar] }
+          required: [question, dataContext, locale]
+    AssistantAnswer:
+      type: object
+      properties:
+        answer: { type: string }
+      required: [answer]
+    PaymentReminderInput:
+      allOf:
+        - $ref: "#/components/schemas/SupabaseSessionInput"
+        - type: object
+          properties:
+            invoiceContext: { type: string, minLength: 1, maxLength: 10000 }
+            locale: { type: string, enum: [en, ar] }
+            tone: { type: string, enum: [friendly, professional, firm] }
+          required: [invoiceContext, locale, tone]
+    PaymentReminder:
+      type: object
+      properties:
+        message: { type: string }
+      required: [message]
+    ForecastExplanationInput:
+      allOf:
+        - $ref: "#/components/schemas/SupabaseSessionInput"
+        - type: object
+          properties:
+            forecastContext: { type: string, minLength: 1, maxLength: 20000 }
+            locale: { type: string, enum: [en, ar] }
+          required: [forecastContext, locale]
+    ForecastExplanation:
+      type: object
+      properties:
+        explanation: { type: string }
+        recommendations:
+          type: array
+          items: { type: string }
+      required: [explanation, recommendations]
+
