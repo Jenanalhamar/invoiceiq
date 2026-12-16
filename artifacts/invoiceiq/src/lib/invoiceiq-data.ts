@@ -58,8 +58,10 @@ declare const __INVOICEIQ_SUPABASE_CONFIG__:
 const CONNECTION_KEY = "invoiceiq-connect";
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
-let client: SupabaseClient | null = null;
-let clientFingerprint = "";
+const supabaseRuntime = globalThis as typeof globalThis & {
+  __invoiceiqSupabaseClient?: SupabaseClient;
+  __invoiceiqSupabaseFingerprint?: string;
+};
 
 export function getManagedConnectionConfig(): ConnectionConfig | null {
   try {
@@ -95,8 +97,20 @@ export function saveConnectionConfig(config: ConnectionConfig): void {
   ) {
     localStorage.setItem(CONNECTION_KEY, JSON.stringify(config));
   }
-  client = null;
-  clientFingerprint = "";
+  let fingerprint = "";
+  try {
+    fingerprint = `${new URL(config.url).origin}:${config.key}`;
+  } catch {
+    // Invalid values are still stored for the form to report to the user.
+  }
+  if (
+    fingerprint &&
+    supabaseRuntime.__invoiceiqSupabaseFingerprint === fingerprint
+  ) {
+    return;
+  }
+  supabaseRuntime.__invoiceiqSupabaseClient = undefined;
+  supabaseRuntime.__invoiceiqSupabaseFingerprint = "";
 }
 
 export function getSupabaseClient(config = readConnectionConfig()): SupabaseClient | null {
@@ -107,8 +121,13 @@ export function getSupabaseClient(config = readConnectionConfig()): SupabaseClie
       return null;
     }
     const fingerprint = `${url.origin}:${config.key}`;
-    if (client && clientFingerprint === fingerprint) return client;
-    client = createClient(url.origin, config.key, {
+    if (
+      supabaseRuntime.__invoiceiqSupabaseClient &&
+      supabaseRuntime.__invoiceiqSupabaseFingerprint === fingerprint
+    ) {
+      return supabaseRuntime.__invoiceiqSupabaseClient;
+    }
+    const client = createClient(url.origin, config.key, {
       auth: {
         autoRefreshToken: true,
         persistSession: true,
@@ -116,7 +135,8 @@ export function getSupabaseClient(config = readConnectionConfig()): SupabaseClie
         storageKey: `invoiceiq-auth-${url.hostname}`,
       },
     });
-    clientFingerprint = fingerprint;
+    supabaseRuntime.__invoiceiqSupabaseClient = client;
+    supabaseRuntime.__invoiceiqSupabaseFingerprint = fingerprint;
     return client;
   } catch {
     return null;
