@@ -13,9 +13,11 @@ The web app and shared API server are separate managed services:
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Open its SQL Editor and run `supabase/migrations/202612140001_invoiceiq_schema.sql`.
-3. In InvoiceIQ, open **Settings → Connections** and enter the project's HTTPS URL and publishable key (the legacy anon key also works). These are public client credentials; never enter a service-role key.
+2. In Replit Secrets, set `SUPABASE_URL` and `SUPABASE_ANON_KEY`. InvoiceIQ reads these at Vite startup/build; when both are set, it uses that project and requires Supabase sign-in instead of opening demo data automatically.
+3. The connected InvoiceIQ project has the schema from `supabase/migrations/202612140001_invoiceiq_schema.sql`. For another Supabase project, run that migration in its SQL Editor before creating an account.
 4. Create an account in InvoiceIQ and finish business setup. Supabase Auth stores the account; the migration's row-level security policies limit business data and files to their owner.
+
+The anon/publishable key is a public browser key, not a service credential. The Vite config exposes only these two specific variables to the browser. Never set a service-role key in the web app or expose it with `VITE_*` variables. When Replit Secrets are not configured, Settings still supports manual connection for non-Replit environments.
 
 The migration creates profiles, businesses, customers, invoices, invoice items, payments, expenses, reminders, owner-only policies, indexes, and the private `invoice-documents` storage bucket.
 

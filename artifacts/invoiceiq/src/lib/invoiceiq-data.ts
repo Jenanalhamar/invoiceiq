@@ -50,13 +50,31 @@ export type Store = {
   payments: Payment[];
 };
 
+declare const __INVOICEIQ_SUPABASE_CONFIG__:
+  | ConnectionConfig
+  | null
+  | undefined;
+
 const CONNECTION_KEY = "invoiceiq-connect";
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 let client: SupabaseClient | null = null;
 let clientFingerprint = "";
 
+export function getManagedConnectionConfig(): ConnectionConfig | null {
+  try {
+    if (typeof __INVOICEIQ_SUPABASE_CONFIG__ === "undefined") return null;
+    const config = __INVOICEIQ_SUPABASE_CONFIG__;
+    if (!config || !config.url?.trim() || !config.key?.trim()) return null;
+    return { url: config.url.trim(), key: config.key.trim() };
+  } catch {
+    return null;
+  }
+}
+
 export function readConnectionConfig(): ConnectionConfig | null {
+  const managedConfig = getManagedConnectionConfig();
+  if (managedConfig) return managedConfig;
   try {
     const value = JSON.parse(localStorage.getItem(CONNECTION_KEY) || "null") as
       | Partial<ConnectionConfig>
@@ -69,7 +87,14 @@ export function readConnectionConfig(): ConnectionConfig | null {
 }
 
 export function saveConnectionConfig(config: ConnectionConfig): void {
-  localStorage.setItem(CONNECTION_KEY, JSON.stringify(config));
+  const managedConfig = getManagedConnectionConfig();
+  if (
+    !managedConfig ||
+    managedConfig.url !== config.url ||
+    managedConfig.key !== config.key
+  ) {
+    localStorage.setItem(CONNECTION_KEY, JSON.stringify(config));
+  }
   client = null;
   clientFingerprint = "";
 }
