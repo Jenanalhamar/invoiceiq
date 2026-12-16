@@ -46,10 +46,46 @@ paths:
                 $ref: "#/components/schemas/InvoiceExtraction"
         "400":
           description: Invalid invoice document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtractionError"
         "401":
           description: Supabase session is invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtractionError"
+        "413":
+          description: Upload exceeds the invoice scan limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtractionError"
+        "422":
+          description: No readable invoice fields were found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtractionError"
+        "429":
+          description: AI request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtractionError"
+        "502":
+          description: AI provider or response error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtractionError"
         "503":
           description: AI integration is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceExtractionError"
   /invoiceiq/ai/assistant:
     post:
       operationId: askInvoiceIqAssistant
@@ -174,6 +210,12 @@ components:
           type: array
           items: { type: string }
       required: [invoiceNumber, customerName, customerEmail, invoiceDate, dueDate, subtotal, tax, total, currency, description, status, uncertainties]
+    InvoiceExtractionError:
+      type: object
+      properties:
+        code: { type: string }
+        error: { type: string }
+      required: [code, error]
     AssistantQuestion:
       allOf:
         - $ref: "#/components/schemas/SupabaseSessionInput"

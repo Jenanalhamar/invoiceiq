@@ -10,6 +10,7 @@ import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 const MODEL = "google/gemini-3.8-flash";
+const MAX_INVOICE_FILE_SIZE = 8 * 1024 * 1024;
 const authCache = new Map<string, { expiresAt: number; userId: string }>();
 const requestWindows = new Map<string, { count: number; expiresAt: number }>();
 
@@ -166,20 +167,79 @@ function sendAiFailure(response: Response, error: unknown): void {
   });
 }
 
-router.post("/invoiceiq/ai/extract-invoice", async (request, response) => {
+function sendInvoiceScanError(
+  response: Response,
+  status: number,
+  code: string,
+  error: string,
+): void {
+  response.status(status).json({ code, error });
+}
+
+router.post("/invoiceiq/ai/extract-invoice", async (request, response): Promise<void> => {
   const parsed = ExtractInvoiceBody.safeParse(request.body);
   if (!parsed.success) {
-    response.status(400).json({ error: "The invoice upload is invalid or too large." });
+    sendInvoiceScanError(response, 400, "INVALID_REQUEST", "The invoice upload is invalid.");
     return;
   }
   const data = parsed.data;
   const user = await requireUser(request, response, data);
   if (!user) return;
-  if (!isConfigured(response)) return;
+  if (
+    !process.env.AI_INTEGRATIONS_OPENROUTER_BASE_URL ||
+    !process.env.AI_INTEGRATIONS_OPENROUTER_API_KEY
+  ) {
+    sendInvoiceScanError(
+      response,
+      503,
+      "AI_NOT_CONFIGURED",
+      "Invoice scanning is unavailable because the AI integration is not configured.",
+    );
+    return;
+  }
 
-  const allowedPrefix = `data:${data.mimeType};base64,`;
-  if (!data.dataUrl.startsWith(allowedPrefix)) {
-    response.status(400).json({ error: "The uploaded document type does not match its contents." });
+  const dataUrlMatch = /^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
+    data.dataUrl,
+  );
+  if (!dataUrlMatch || dataUrlMatch[1] !== data.mimeType) {
+    sendInvoiceScanError(
+      response,
+      400,
+      "INVALID_DOCUMENT",
+      "The uploaded document type does not match its contents.",
+    );
+    return;
+  }
+  const documentBytes = Buffer.from(dataUrlMatch[2], "base64");
+  if (documentBytes.length === 0) {
+    sendInvoiceScanError(response, 400, "INVALID_DOCUMENT", "The uploaded document is empty.");
+    return;
+  }
+  if (documentBytes.length > MAX_INVOICE_FILE_SIZE) {
+    sendInvoiceScanError(
+      response,
+      413,
+      "DOCUMENT_TOO_LARGE",
+      "Invoice scanning supports files up to 8 MB.",
+    );
+    return;
+  }
+  const isValidPdf =
+    data.mimeType !== "application/pdf" ||
+    documentBytes.subarray(0, 5).toString("ascii") === "%PDF-";
+  const isValidPng =
+    data.mimeType !== "image/png" ||
+    documentBytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const isValidJpeg =
+    data.mimeType !== "image/jpeg" ||
+    (documentBytes[0] === 0xff && documentBytes[1] === 0xd8 && documentBytes[2] === 0xff);
+  if (!isValidPdf || !isValidPng || !isValidJpeg) {
+    sendInvoiceScanError(
+      response,
+      400,
+      "INVALID_DOCUMENT",
+      "The selected file is not a valid PDF or image.",
+    );
     return;
   }
 
@@ -198,12 +258,15 @@ router.post("/invoiceiq/ai/extract-invoice", async (request, response) => {
           content: [
             {
               type: "text",
-              text: `Extract the invoice fields from this uploaded ${data.mimeType} document and return JSON with invoiceNumber, customerName, customerEmail, invoiceDate, dueDate, subtotal, tax, total, currency, description, status, uncertainties. Use ISO dates where clear. Monetary fields must be numbers or null. status is a visible status only or null. Do not guess missing data.`,
+              text: `Extract invoice facts from the attached ${data.mimeType} document. Return a JSON object with exactly these keys: invoiceNumber, customerName, customerEmail, invoiceDate, dueDate, subtotal, tax, total, currency, description, status, uncertainties. Use ISO 4217 currency codes and YYYY-MM-DD dates only when clear. Monetary fields must be numbers or null. Use null for anything not readable; never infer or calculate missing values. Keep uncertainties as an array of field names that need human review.`,
             },
             data.mimeType === "application/pdf"
               ? {
                   type: "file",
-                  file: { filename: data.fileName, file_data: data.dataUrl },
+                  file: {
+                    filename: data.fileName.replace(/[\\/]/g, "_").slice(0, 255) || "invoice.pdf",
+                    file_data: data.dataUrl,
+                  },
                 }
               : { type: "image_url", image_url: { url: data.dataUrl } },
           ],
@@ -215,7 +278,33 @@ router.post("/invoiceiq/ai/extract-invoice", async (request, response) => {
       response_format: { type: "json_object" },
     });
     const raw = assistantText(result);
-    const extracted = parseJson<Record<string, unknown>>(raw, {});
+    const finishReason = result.choices?.[0]?.finish_reason;
+    if (finishReason === "length") {
+      sendInvoiceScanError(
+        response,
+        502,
+        "AI_RESPONSE_TRUNCATED",
+        "The AI response was incomplete. Try a shorter or clearer invoice PDF.",
+      );
+      return;
+    }
+    let extracted: Record<string, unknown>;
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error("AI response was not an object.");
+      }
+      extracted = value as Record<string, unknown>;
+    } catch {
+      request.log?.error({ finishReason }, "Invoice scanner returned an invalid response");
+      sendInvoiceScanError(
+        response,
+        502,
+        "AI_INVALID_RESPONSE",
+        "The AI service returned unreadable invoice data. Please try again.",
+      );
+      return;
+    }
     const numberOrNull = (value: unknown): number | null => {
       if (typeof value === "number" && Number.isFinite(value)) return value;
       if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
@@ -223,7 +312,8 @@ router.post("/invoiceiq/ai/extract-invoice", async (request, response) => {
     };
     const stringOrNull = (value: unknown): string | null =>
       typeof value === "string" && value.trim() ? value.trim().slice(0, 1000) : null;
-    response.json({
+    const currency = stringOrNull(extracted.currency)?.toUpperCase() || null;
+    const invoice = {
       invoiceNumber: stringOrNull(extracted.invoiceNumber),
       customerName: stringOrNull(extracted.customerName),
       customerEmail: stringOrNull(extracted.customerEmail),
@@ -232,15 +322,41 @@ router.post("/invoiceiq/ai/extract-invoice", async (request, response) => {
       subtotal: numberOrNull(extracted.subtotal),
       tax: numberOrNull(extracted.tax),
       total: numberOrNull(extracted.total),
-      currency: stringOrNull(extracted.currency),
+      currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
       description: stringOrNull(extracted.description),
       status: stringOrNull(extracted.status),
       uncertainties: Array.isArray(extracted.uncertainties)
         ? extracted.uncertainties.filter((item): item is string => typeof item === "string").slice(0, 20)
         : [],
-    });
+    };
+    const hasInvoiceData = [
+      invoice.invoiceNumber,
+      invoice.customerName,
+      invoice.invoiceDate,
+      invoice.dueDate,
+      invoice.subtotal,
+      invoice.tax,
+      invoice.total,
+      invoice.currency,
+    ].some((value) => value !== null);
+    if (!hasInvoiceData) {
+      sendInvoiceScanError(
+        response,
+        422,
+        "NO_INVOICE_FIELDS",
+        "No readable invoice details were found. Try a clearer PDF or image.",
+      );
+      return;
+    }
+    response.json(invoice);
   } catch (error) {
-    sendAiFailure(response, error);
+    request.log?.error({ error }, "Invoice scanning request failed");
+    sendInvoiceScanError(
+      response,
+      502,
+      "AI_PROVIDER_ERROR",
+      "The AI service could not process this invoice. Please try again shortly.",
+    );
   }
 });
 
