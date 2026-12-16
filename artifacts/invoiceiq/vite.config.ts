@@ -27,8 +27,20 @@ if (!basePath) {
   );
 }
 
+const supabaseUrl = process.env.SUPABASE_URL?.trim();
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim();
+const managedSupabaseConfig =
+  supabaseUrl && supabaseAnonKey
+    ? { url: supabaseUrl, key: supabaseAnonKey }
+    : null;
+
 export default defineConfig({
   base: basePath,
+  define: {
+    // Only the public anon/publishable key is used in the browser. Never add
+    // a Supabase service-role key to this object.
+    __INVOICEIQ_SUPABASE_CONFIG__: JSON.stringify(managedSupabaseConfig),
+  },
   plugins: [
     react(),
     tailwindcss(),
