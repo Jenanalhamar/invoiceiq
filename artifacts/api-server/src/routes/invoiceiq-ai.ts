@@ -98,17 +98,26 @@ async function requireUser(
   try {
     const identity = await verifySession(session);
     if (!identity) {
-      response.status(401).json({ error: "Connect a valid Supabase session first." });
+      response.status(401).json({
+        code: "AUTH_SESSION_INVALID",
+        error: "Connect a valid Supabase session first.",
+      });
       return null;
     }
     if (!checkRateLimit(identity.userId)) {
-      response.status(429).json({ error: "AI request limit reached. Try again in a minute." });
+      response.status(429).json({
+        code: "RATE_LIMITED",
+        error: "AI request limit reached. Try again in a minute.",
+      });
       return null;
     }
     return { userId: identity.userId };
   } catch (error) {
     request.log?.warn({ error }, "Unable to validate InvoiceIQ session");
-    response.status(401).json({ error: "Unable to validate the Supabase session." });
+    response.status(401).json({
+      code: "AUTH_VALIDATION_FAILED",
+      error: "Unable to validate the Supabase session.",
+    });
     return null;
   }
 }
@@ -154,7 +163,10 @@ function isConfigured(response: Response): boolean {
     !process.env.AI_INTEGRATIONS_OPENROUTER_BASE_URL ||
     !process.env.AI_INTEGRATIONS_OPENROUTER_API_KEY
   ) {
-    response.status(503).json({ error: "The OpenRouter AI integration is not configured." });
+    response.status(503).json({
+      code: "AI_NOT_CONFIGURED",
+      error: "The OpenRouter AI integration is not configured.",
+    });
     return false;
   }
   return true;

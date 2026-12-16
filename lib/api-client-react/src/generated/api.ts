@@ -31,6 +31,7 @@ import type {
   ForecastExplanationInput,
   HealthStatus,
   InvoiceExtraction,
+  InvoiceExtractionError,
   InvoiceExtractionInput,
   PaymentReminder,
   PaymentReminderInput
@@ -225,7 +226,7 @@ export const extractInvoice = async (invoiceExtractionInput: InvoiceExtractionIn
 
 export const getExtractInvoiceMutationKey = () => ['extractInvoice'] as const;
 
-export const getExtractInvoiceMutationOptions = <TError = ErrorType<void>,
+export const getExtractInvoiceMutationOptions = <TError = ErrorType<InvoiceExtractionError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof extractInvoice>>, TError,ExtractInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof extractInvoice>>, TError,ExtractInvoiceMutationVariables, TContext> => {
 
@@ -254,11 +255,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ExtractInvoiceMutationResult = NonNullable<Awaited<ReturnType<typeof extractInvoice>>>
     export type ExtractInvoiceMutationBody = BodyType<InvoiceExtractionInput>
-    export type ExtractInvoiceMutationError = ErrorType<void>
+    export type ExtractInvoiceMutationError = ErrorType<InvoiceExtractionError>
     export type ExtractInvoiceMutationVariables = {data: BodyType<InvoiceExtractionInput>}
 
     /** @summary Extract invoice details from an uploaded document */
-export const useExtractInvoice = <TError = ErrorType<void>,
+export const useExtractInvoice = <TError = ErrorType<InvoiceExtractionError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof extractInvoice>>, TError,ExtractInvoiceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof extractInvoice>>,

@@ -297,21 +297,36 @@ export async function saveInvoice(
   form: Record<string, unknown>,
   file?: File | null,
 ) {
+  const customerEmail = text(form.customerEmail);
   let customerId = typeof form.customerId === "string" ? form.customerId : "";
   if (!customerId && typeof form.customer === "string" && form.customer.trim()) {
     const { data: existing, error: lookupError } = await supabase
       .from("customers")
-      .select("id,name")
+      .select("id,name,email")
       .eq("business_id", businessId)
       .ilike("name", form.customer.trim())
       .limit(1)
       .maybeSingle();
     if (lookupError) throw lookupError;
-    if (existing) customerId = existing.id;
+    if (existing) {
+      customerId = existing.id;
+      if (!text(existing.email) && customerEmail) {
+        const { error: customerEmailError } = await supabase
+          .from("customers")
+          .update({ email: customerEmail })
+          .eq("business_id", businessId)
+          .eq("id", customerId);
+        if (customerEmailError) throw customerEmailError;
+      }
+    }
     else {
       const { data: created, error: createError } = await supabase
         .from("customers")
-        .insert({ business_id: businessId, name: form.customer.trim() })
+        .insert({
+          business_id: businessId,
+          name: form.customer.trim(),
+          email: customerEmail || null,
+        })
         .select("id")
         .single();
       if (createError) throw createError;
@@ -321,7 +336,10 @@ export async function saveInvoice(
 
   let documentPath = typeof form.documentPath === "string" ? form.documentPath : null;
   if (file) documentPath = await uploadFile(supabase, businessId, "invoices", file);
-  const total = number(form.subtotal) + number(form.tax);
+  const total =
+    form.total != null && String(form.total).trim() !== ""
+      ? number(form.total)
+      : number(form.subtotal) + number(form.tax);
   const status = text(form.status).toLowerCase();
   const mappedStatus = status === "draft" ? "draft" : status === "paid" ? "unpaid" : "sent";
   const record = {

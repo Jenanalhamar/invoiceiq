@@ -14,6 +14,7 @@ export * from './forecastExplanationInput';
 export * from './forecastExplanationInputLocale';
 export * from './healthStatus';
 export * from './invoiceExtraction';
+export * from './invoiceExtractionError';
 export * from './invoiceExtractionInput';
 export * from './invoiceExtractionInputMimeType';
 export * from './paymentReminder';

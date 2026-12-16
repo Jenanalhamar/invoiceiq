@@ -67,6 +67,11 @@ export interface InvoiceExtraction {
   uncertainties: string[];
 }
 
+export interface InvoiceExtractionError {
+  code: string;
+  error: string;
+}
+
 export type AssistantQuestionLocale = typeof AssistantQuestionLocale[keyof typeof AssistantQuestionLocale];
 
 
